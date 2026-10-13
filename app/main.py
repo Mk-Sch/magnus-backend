@@ -4,6 +4,7 @@ from app.core.config import settings
 from app.modules.auth.presentation.routers import router as auth_router
 from app.modules.inventory.presentation.routers import router as inventory_router
 from app.modules.pos.presentation.routers import router as pos_router
+from app.modules.dashboard.presentation.routers import router as dashboard_router
 
 def create_app() -> FastAPI:
     app = FastAPI(
@@ -17,7 +18,7 @@ def create_app() -> FastAPI:
     # Configuración estricta de CORS
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000"], # Restringir en producción
+        allow_origins=["http://localhost:5173"], 
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(inventory_router, prefix=settings.API_V1_STR)
     app.include_router(pos_router, prefix=settings.API_V1_STR)
+    app.include_router(dashboard_router, prefix=settings.API_V1_STR)
 
     @app.get("/health", tags=["System"])
     async def health_check():

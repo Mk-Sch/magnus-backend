@@ -8,4 +8,8 @@ class LoginRequestDTO(BaseModel):
 
 class TokenResponseDTO(BaseModel):
     access_token: str
+    refresh_token: str # <-- Añadimos el refresh_token
     token_type: str = "bearer"
+
+class RefreshTokenRequestDTO(BaseModel):
+    refresh_token: str = Field(..., description="El refresh token válido y no expirado")

@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, ConfigDict
 from decimal import Decimal
 from typing import Optional, List
+from datetime import datetime
 
 class ProductoCreateDTO(BaseModel):
     codigo_barras: str = Field(..., max_length=50, description="Código único de escaneo")
@@ -27,3 +28,31 @@ class AlertaStockDTO(BaseModel):
     stock_minimo: int
     deficit_stock: int
     nivel_alerta: str
+
+class MovimientoKardexDTO(BaseModel):
+    id_movimiento: int
+    producto: str
+    tipo_movimiento: str
+    cantidad: int
+    stock_anterior: int
+    stock_nuevo: int
+    usuario: str
+    observacion: Optional[str] = None
+    fecha: datetime
+
+class CategoriaCreateDTO(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=50, description="Nombre único de la categoría")
+    descripcion: Optional[str] = Field(None, max_length=150)
+
+class CategoriaUpdateDTO(BaseModel):
+    # Usamos Optional porque en un PATCH/PUT el usuario podría querer actualizar solo la descripción
+    nombre: Optional[str] = Field(None, min_length=2, max_length=50)
+    descripcion: Optional[str] = Field(None, max_length=150)
+
+class CategoriaResponseDTO(BaseModel):
+    id_categoria: int
+    nombre: str
+    descripcion: Optional[str] = None
+    estado: bool
+    
+    model_config = ConfigDict(from_attributes=True)

@@ -1,6 +1,10 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, text
 from app.modules.inventory.infrastructure.models import ProductoModel
+from app.modules.auth.infrastructure.models import UsuarioModel 
+from sqlalchemy.orm import aliased
+from typing import Optional
+from app.modules.inventory.infrastructure.models import CategoriaModel
 
 class InventoryRepository:
     def __init__(self, session: AsyncSession):
@@ -39,3 +43,58 @@ class InventoryRepository:
         result = await self.session.execute(stmt)
         # Convertir a lista de diccionarios para el DTO
         return [dict(row._mapping) for row in result.fetchall()]
+
+    async def get_kardex_history(self, id_producto: Optional[int] = None, limit: int = 50):
+        # Utilizaremos una consulta directa optimizada para traer el nombre del producto y el usuario
+        stmt = text("""
+            SELECT 
+                m.id_movimiento,
+                p.nombre AS producto,
+                m.tipo_movimiento,
+                m.cantidad,
+                m.stock_anterior,
+                m.stock_nuevo,
+                u.username AS usuario,
+                m.observacion,
+                m.fecha
+            FROM inventory.movimientos_kardex m
+            JOIN inventory.productos p ON m.id_producto = p.id_producto
+            JOIN auth.usuarios u ON m.id_usuario = u.id_usuario
+            WHERE (:p_id_producto IS NULL OR m.id_producto = :p_id_producto)
+            ORDER BY m.fecha DESC
+            LIMIT :p_limit
+        """)
+        
+        result = await self.session.execute(stmt, {
+            "p_id_producto": id_producto,
+            "p_limit": limit
+        })
+        return [dict(row._mapping) for row in result.fetchall()]
+
+class CategoriaRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get_by_id(self, id_categoria: int) -> Optional[CategoriaModel]:
+        return await self.session.get(CategoriaModel, id_categoria)
+
+    async def check_name_exists(self, nombre: str) -> bool:
+        # Busca ignorando mayúsculas/minúsculas para evitar duplicados como 'Laptops' y 'laptops'
+        stmt = select(CategoriaModel.id_categoria).where(CategoriaModel.nombre.ilike(nombre))
+        result = await self.session.execute(stmt)
+        return result.scalars().first() is not None
+
+    async def get_all(self, skip: int, limit: int, include_inactive: bool = False):
+        stmt = select(CategoriaModel)
+        if not include_inactive:
+            stmt = stmt.where(CategoriaModel.estado == True)
+        
+        stmt = stmt.offset(skip).limit(limit).order_by(CategoriaModel.nombre)
+        result = await self.session.execute(stmt)
+        return result.scalars().all()
+
+    async def create(self, categoria: CategoriaModel) -> CategoriaModel:
+        self.session.add(categoria)
+        await self.session.flush()
+        await self.session.refresh(categoria)
+        return categoria
