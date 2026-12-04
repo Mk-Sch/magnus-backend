@@ -19,7 +19,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
-        "https://magnus-frontend.vercel.app",
+        "https://magnus-frontend-amber.vercel.app",
         "http://localhost:5173",
         "http://localhost:3000",
         ],
