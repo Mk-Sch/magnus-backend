@@ -45,8 +45,7 @@ class InventoryRepository:
         return [dict(row._mapping) for row in result.fetchall()]
 
     async def get_kardex_history(self, id_producto: Optional[int] = None, limit: int = 50):
-        # Utilizaremos una consulta directa optimizada para traer el nombre del producto y el usuario
-        stmt = text("""
+        query = """
             SELECT 
                 m.id_movimiento,
                 p.nombre AS producto,
@@ -60,15 +59,16 @@ class InventoryRepository:
             FROM inventory.movimientos_kardex m
             JOIN inventory.productos p ON m.id_producto = p.id_producto
             JOIN auth.usuarios u ON m.id_usuario = u.id_usuario
-            WHERE (:p_id_producto IS NULL OR m.id_producto = :p_id_producto)
-            ORDER BY m.fecha DESC
-            LIMIT :p_limit
-        """)
-        
-        result = await self.session.execute(stmt, {
-            "p_id_producto": id_producto,
-            "p_limit": limit
-        })
+        """
+        params = {"p_limit": limit}
+
+        if id_producto is not None:
+            query += " WHERE m.id_producto = :p_id_producto"
+            params["p_id_producto"] = id_producto
+
+        query += " ORDER BY m.fecha DESC LIMIT :p_limit"
+
+        result = await self.session.execute(text(query), params)
         return [dict(row._mapping) for row in result.fetchall()]
 
 class CategoriaRepository:
