@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from decimal import Decimal
 from typing import Optional, List
 from datetime import datetime
+from enum import Enum
 
 class ProductoCreateDTO(BaseModel):
     codigo_barras: str = Field(..., max_length=50, description="Código único de escaneo")
@@ -28,6 +29,13 @@ class AlertaStockDTO(BaseModel):
     stock_minimo: int
     deficit_stock: int
     nivel_alerta: str
+
+class TipoMovimientoEnum(str, Enum):
+    INGRESO_COMPRA = "INGRESO_COMPRA"
+    SALIDA_VENTA = "SALIDA_VENTA"
+    AJUSTE_POSITIVO = "AJUSTE_POSITIVO"
+    AJUSTE_NEGATIVO = "AJUSTE_NEGATIVO"
+    DEVOLUCION = "DEVOLUCION"
 
 class MovimientoKardexDTO(BaseModel):
     id_movimiento: int

@@ -44,7 +44,13 @@ class InventoryRepository:
         # Convertir a lista de diccionarios para el DTO
         return [dict(row._mapping) for row in result.fetchall()]
 
-    async def get_kardex_history(self, id_producto: Optional[int] = None, limit: int = 50):
+    async def get_kardex_history(
+        self,
+        id_producto: Optional[int] = None,
+        tipo_movimiento: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 50
+    ):
         query = """
             SELECT 
                 m.id_movimiento,
@@ -60,13 +66,24 @@ class InventoryRepository:
             JOIN inventory.productos p ON m.id_producto = p.id_producto
             JOIN auth.usuarios u ON m.id_usuario = u.id_usuario
         """
-        params = {"p_limit": limit}
+        conditions = []
+        params = {
+            "p_skip": skip,
+            "p_limit": limit
+        }
 
         if id_producto is not None:
-            query += " WHERE m.id_producto = :p_id_producto"
+            conditions.append("m.id_producto = :p_id_producto")
             params["p_id_producto"] = id_producto
 
-        query += " ORDER BY m.fecha DESC LIMIT :p_limit"
+        if tipo_movimiento is not None:
+            conditions.append("CAST(m.tipo_movimiento AS TEXT) = :p_tipo_movimiento")
+            params["p_tipo_movimiento"] = tipo_movimiento
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+
+        query += " ORDER BY m.fecha DESC, m.id_movimiento DESC LIMIT :p_limit OFFSET :p_skip"
 
         result = await self.session.execute(text(query), params)
         return [dict(row._mapping) for row in result.fetchall()]

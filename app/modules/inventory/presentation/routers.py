@@ -1,12 +1,12 @@
 import jwt
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List
+from typing import List, Optional
 from app.core.database import get_db_session
 from fastapi.security import OAuth2PasswordBearer
 from app.core.config import settings
 from fastapi import HTTPException, status
-from app.modules.inventory.presentation.schemas import MovimientoKardexDTO
+from app.modules.inventory.presentation.schemas import MovimientoKardexDTO, TipoMovimientoEnum
 from app.modules.inventory.presentation.schemas import ProductoCreateDTO, ProductoResponseDTO, AlertaStockDTO
 from app.modules.inventory.infrastructure.repository import InventoryRepository
 from app.modules.inventory.application.service import InventoryService
@@ -70,17 +70,25 @@ async def get_inventory_alerts(session: AsyncSession = Depends(get_db_session)):
     return alertas
 
 @router.get(
-    "/kardex", 
+    "/kardex",
     response_model=List[MovimientoKardexDTO],
     dependencies=[Depends(RoleChecker(["ALMACENERO", "ADMINISTRADOR"]))]
 )
 async def get_kardex(
-    id_producto: int = Query(None, description="Filtrar por ID de producto (Opcional)"),
-    limit: int = Query(50, le=200),
+    id_producto: Optional[int] = Query(None, gt=0, description="Filtrar por ID de producto (Opcional)"),
+    tipo_movimiento: Optional[TipoMovimientoEnum] = Query(None, description="Filtrar por tipo de movimiento (Opcional)"),
+    skip: int = Query(0, ge=0, description="Registros a saltar (paginación)"),
+    limit: int = Query(50, ge=1, le=100, description="Cantidad de registros por página"),
     session: AsyncSession = Depends(get_db_session)
 ):
     repo = InventoryRepository(session)
-    movimientos = await repo.get_kardex_history(id_producto, limit)
+    tipo_val = tipo_movimiento.value if tipo_movimiento else None
+    movimientos = await repo.get_kardex_history(
+        id_producto=id_producto,
+        tipo_movimiento=tipo_val,
+        skip=skip,
+        limit=limit
+    )
     return movimientos
 
 @router.post(
