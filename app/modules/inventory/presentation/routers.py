@@ -16,7 +16,18 @@ from app.modules.inventory.presentation.schemas import CategoriaCreateDTO, Categ
 from app.modules.inventory.infrastructure.repository import CategoriaRepository
 from app.modules.inventory.application.service import CategoriaService
 
+from app.modules.inventory.presentation.schemas import (
+    ProductoUpdateDTO,
+    StockMovimientoCreateDTO,
+    StockMovimientoResponseDTO
+)
+
 router = APIRouter(prefix="/inventory", tags=["Inventario"])
+
+def _map_producto_dto(producto) -> ProductoResponseDTO:
+    dto = ProductoResponseDTO.model_validate(producto)
+    dto.nombre_categoria = producto.categoria.nombre if producto.categoria else "Sin Categoría"
+    return dto
 
 @router.post(
     "/products", 
@@ -37,27 +48,105 @@ async def create_product(
     return producto_creado
 
 @router.get(
-    "/products", 
+    "/products",
     response_model=List[ProductoResponseDTO],
     dependencies=[Depends(RoleChecker(["CAJERO", "ALMACENERO", "ADMINISTRADOR"]))]
 )
 async def list_products(
-    search: str = Query(None, min_length=2, description="Búsqueda por nombre (usa índice Trigram)"),
+    search: Optional[str] = Query(None, min_length=2, description="Búsqueda por nombre o código de barras"),
+    include_inactive: bool = Query(False, description="Incluir productos deshabilitados"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     session: AsyncSession = Depends(get_db_session)
 ):
     repo = InventoryRepository(session)
-    productos = await repo.search_productos(skip, limit, search)
-    
-    # Mapeo manual para extraer el nombre de la categoría (Lazy Joined)
-    result = []
-    for p in productos:
-        dto = ProductoResponseDTO.model_validate(p)
-        dto.nombre_categoria = p.categoria.nombre if p.categoria else "Sin Categoría"
-        result.append(dto)
-        
-    return result
+    productos = await repo.search_productos(skip, limit, search, include_inactive)
+    return [_map_producto_dto(p) for p in productos]
+
+@router.get(
+    "/products/{id_producto}",
+    response_model=ProductoResponseDTO,
+    dependencies=[Depends(RoleChecker(["CAJERO", "ALMACENERO", "ADMINISTRADOR"]))]
+)
+async def get_product(
+    id_producto: int,
+    session: AsyncSession = Depends(get_db_session)
+):
+    repo = InventoryRepository(session)
+    service = InventoryService(repo)
+    producto = await service.get_producto(id_producto)
+    return _map_producto_dto(producto)
+
+
+@router.put(
+    "/products/{id_producto}",
+    response_model=ProductoResponseDTO,
+    dependencies=[Depends(RoleChecker(["ALMACENERO", "ADMINISTRADOR"]))]
+)
+async def update_product(
+    id_producto: int,
+    request: ProductoUpdateDTO,
+    session: AsyncSession = Depends(get_db_session)
+):
+    repo = InventoryRepository(session)
+    service = InventoryService(repo)
+    await service.update_producto(id_producto, request)
+    await session.commit()
+    # Recargamos con la relación de categoría actualizada
+    producto_actualizado = await repo.get_by_id(id_producto)
+    return _map_producto_dto(producto_actualizado)
+
+
+@router.patch(
+    "/products/{id_producto}/disable",
+    response_model=ProductoResponseDTO,
+    dependencies=[Depends(RoleChecker(["ALMACENERO", "ADMINISTRADOR"]))]
+)
+async def disable_product(
+    id_producto: int,
+    session: AsyncSession = Depends(get_db_session)
+):
+    repo = InventoryRepository(session)
+    service = InventoryService(repo)
+    producto = await service.toggle_estado_producto(id_producto, estado=False)
+    await session.commit()
+    return _map_producto_dto(producto)
+
+
+@router.patch(
+    "/products/{id_producto}/enable",
+    response_model=ProductoResponseDTO,
+    dependencies=[Depends(RoleChecker(["ALMACENERO", "ADMINISTRADOR"]))]
+)
+async def enable_product(
+    id_producto: int,
+    session: AsyncSession = Depends(get_db_session)
+):
+    repo = InventoryRepository(session)
+    service = InventoryService(repo)
+    producto = await service.toggle_estado_producto(id_producto, estado=True)
+    await session.commit()
+    return _map_producto_dto(producto)
+
+
+@router.post(
+    "/products/{id_producto}/stock",
+    response_model=StockMovimientoResponseDTO,
+    status_code=201
+)
+async def register_stock_movement(
+    id_producto: int,
+    request: StockMovimientoCreateDTO,
+    token_payload: dict = Depends(RoleChecker(["ALMACENERO", "ADMINISTRADOR"])),
+    session: AsyncSession = Depends(get_db_session)
+):
+    id_usuario = int(token_payload.get("sub"))
+    repo = InventoryRepository(session)
+    service = InventoryService(repo)
+
+    resultado = await service.registrar_movimiento_stock(id_producto, id_usuario, request)
+    await session.commit()
+    return StockMovimientoResponseDTO(**resultado)
 
 @router.get(
     "/alerts", 

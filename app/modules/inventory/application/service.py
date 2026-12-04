@@ -5,6 +5,11 @@ from app.modules.inventory.presentation.schemas import ProductoCreateDTO
 from app.modules.inventory.infrastructure.repository import CategoriaRepository
 from app.modules.inventory.presentation.schemas import CategoriaCreateDTO, CategoriaUpdateDTO
 from app.modules.inventory.infrastructure.models import CategoriaModel
+from app.modules.inventory.presentation.schemas import (
+    ProductoUpdateDTO,
+    StockMovimientoCreateDTO,
+    TipoMovimientoManualEnum
+)
 
 class InventoryService:
     def __init__(self, repository: InventoryRepository):
@@ -32,6 +37,116 @@ class InventoryService:
         
         # El commit real se maneja en el Dependency Injection o Endpoint
         return await self.repository.create_producto(nuevo_producto)
+
+    async def get_producto(self, id_producto: int) -> ProductoModel:
+        producto = await self.repository.get_by_id(id_producto)
+        if not producto:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Producto con ID {id_producto} no encontrado."
+            )
+        return producto
+
+    async def update_producto(self, id_producto: int, dto: ProductoUpdateDTO) -> ProductoModel:
+        producto = await self.get_producto(id_producto)
+
+        if dto.codigo_barras is not None:
+            codigo = dto.codigo_barras.strip()
+            if codigo != producto.codigo_barras:
+                if await self.repository.check_barcode_exists(codigo, exclude_id=id_producto):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"El código de barras '{codigo}' ya pertenece a otro producto."
+                    )
+                producto.codigo_barras = codigo
+
+        if dto.id_categoria is not None and dto.id_categoria != producto.id_categoria:
+            categoria = await self.repository.get_categoria_by_id(dto.id_categoria)
+            if not categoria:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Categoría con ID {dto.id_categoria} no encontrada."
+                )
+            if not categoria.estado:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No se puede asignar una categoría deshabilitada."
+                )
+            producto.id_categoria = dto.id_categoria
+
+        if dto.nombre is not None:
+            producto.nombre = dto.nombre.strip()
+        if dto.precio_venta is not None:
+            producto.precio_venta = dto.precio_venta
+        if dto.precio_compra is not None:
+            producto.precio_compra = dto.precio_compra
+        if dto.stock_minimo is not None:
+            producto.stock_minimo = dto.stock_minimo
+
+        return producto
+
+    async def toggle_estado_producto(self, id_producto: int, estado: bool) -> ProductoModel:
+        producto = await self.get_producto(id_producto)
+        producto.estado = estado
+        return producto
+
+    async def registrar_movimiento_stock(
+        self,
+        id_producto: int,
+        id_usuario: int,
+        dto: StockMovimientoCreateDTO
+    ) -> dict:
+        # Bloqueo pesimista (FOR UPDATE) para evitar race conditions con el POS
+        producto = await self.repository.get_by_id_for_update(id_producto)
+        if not producto:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Producto con ID {id_producto} no encontrado."
+            )
+
+        if not producto.estado:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se pueden registrar movimientos de stock en un producto deshabilitado."
+            )
+
+        delta = (
+            -dto.cantidad
+            if dto.tipo_movimiento == TipoMovimientoManualEnum.AJUSTE_NEGATIVO
+            else dto.cantidad
+        )
+
+        stock_anterior = producto.stock_actual
+        stock_nuevo = stock_anterior + delta
+
+        if stock_nuevo < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Stock insuficiente para realizar el ajuste. Stock actual: {stock_anterior}."
+            )
+
+        producto.stock_actual = stock_nuevo
+
+        id_movimiento = await self.repository.insert_kardex_movement(
+            id_producto=producto.id_producto,
+            id_usuario=id_usuario,
+            tipo_movimiento=dto.tipo_movimiento.value,
+            cantidad=delta,
+            stock_anterior=stock_anterior,
+            stock_nuevo=stock_nuevo,
+            observacion=dto.observacion.strip()
+        )
+
+        return {
+            "id_movimiento": id_movimiento,
+            "id_producto": producto.id_producto,
+            "producto": producto.nombre,
+            "tipo_movimiento": dto.tipo_movimiento.value,
+            "cantidad": delta,
+            "stock_anterior": stock_anterior,
+            "stock_nuevo": stock_nuevo,
+            "observacion": dto.observacion.strip()
+        }
 
 class CategoriaService:
     def __init__(self, repository: CategoriaRepository):
